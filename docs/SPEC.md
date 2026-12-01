@@ -107,7 +107,7 @@ On a logged-in conversation page, one click (or Alt+Shift+E) produces a local `.
 |---|---|---|---|
 | `chatgpt` | chatgpt.com, chat.openai.com | `/c/<id>`, project `/g/…` | `GET /api/auth/session` + `GET /backend-api/conversation/<id>` |
 | `claude` | claude.ai | `/chat/<uuid>`, project `/project/…` | `GET /api/organizations` + `GET /api/organizations/<org>/chat_conversations/<id>?tree=True&rendering_mode=messages` |
-| `gemini` | gemini.google.com | `/app/…` | DOM after scroll (API later if a stable same-origin RPC is worth it) |
+| `gemini` | gemini.google.com | `/app/…` | `POST /_/BardChatUi/data/batchexecute?rpcids=hNvQHb` with page tokens from `/app` (1.2.0; unverified layout), DOM after scroll as fallback |
 | `grok` | grok.com | `/c/<id>` | `GET /rest/app-chat/conversations_v2/<id>`, response-node, `POST …/load-responses` |
 | `grok-x` | x.com/i/grok, twitter.com/i/grok | `?conversation=` | DOM after scroll (hashed classes; most brittle) |
 
@@ -133,7 +133,7 @@ Hint line: `Alt+Shift+E`
 1. Confirm a known platform; if not, say so and stop.
 2. Ask **Markdown** or **JSON** (Cancel exists).
 3. **Hydrate:** find the tallest scrollable thread container. Sit at the top until height is stable (~3 samples), then walk down in ~65% viewport steps with ~260 ms pauses until the bottom is stable (~4 samples). Cap ~50 top steps / ~180 down steps so a broken scroller cannot run forever. Restore the user’s scroll position.
-4. **API first** on ChatGPT, Claude, grok.com. If that yields a non-empty `turns` array, `source = api`.
+4. **API first** on ChatGPT, Claude, grok.com, Gemini. If that yields a non-empty `turns` array, `source = api`.
 5. Else **DOM** extract with platform selectors. `source = dom`.
 6. Stamp metadata. Download. Toast: `{n} turns · API|DOM · MD|JSON`.
 
@@ -144,6 +144,17 @@ Never block the tab on a remote HaulOut host. `fetch` is same-origin only.
 - If a turn has no timestamp, omit it (JSON `null` / Markdown heading without an em-dash clock). Do not invent clocks.
 - If the API is partial, still prefer it over a thinner DOM scrape, and leave `source: api`. If you later detect missing tails, add `sourceCompleteness: unverified` rather than silently padding from the DOM unless you explicitly merge and document the merge.
 - Images: Markdown image syntax when a URL exists. Do not download binaries in v1.
+
+### 6.4 Timestamp badges (1.2.0)
+
+On ChatGPT, Claude, grok.com, and Gemini, HaulOut can show a small clock beside each message. Same honesty rules as a haul:
+
+- The clock is the time the site's conversation API reports. Never `Date.now()`, never guessed.
+- A message the API has not returned yet (a reply still streaming) gets no clock. After streaming stops HaulOut re-reads the API a couple of times.
+- Badges are siblings placed after the message node, never inside it, and `htmlToMarkdown` strips `.haulout-ts-badge` as a second guard. A haul never contains badge text.
+- An on/off switch sits under the Haul out button. The choice persists in `localStorage` (`haulout:badges`). `@grant` stays `GM_info` only.
+- Matching is by message id where the page has one, otherwise by position aligned to the end of the API list and accepted only when every role lines up. Otherwise no clock.
+- Gemini keeps one clock per prompt and reply pair; the badge shows under the prompt.
 - Thinking / tool blocks: include only if they are real message text. Prefer markers (`[Tool: …]`, `[Artifact: …]`) over dumping hidden chain-of-thought the UI did not show.
 
 ---
@@ -330,7 +341,7 @@ Five names, not logos if legal is lazy. Note SuperGrok is `x.com/i/grok`.
 **Limits**
 
 - Not a full-account archive
-- Gemini and Grok-on-X are DOM-first
+- Grok-on-X is DOM-first; Gemini is RPC-first with a DOM fallback
 - Selectors rot
 - Binaries not bundled
 
@@ -422,7 +433,7 @@ haulout-2026-09-02-chatgpt-kitchen-reno.md
 
 ## Why it scrolls
 
-These UIs virtualize the thread. Only a window of turns exists in the DOM. HaulOut goes to the top, waits for older turns, then walks down before it reads. ChatGPT, Claude, and grok.com are API-first; the scroll pass is still a safety net. Gemini and Grok-on-X are DOM-first.
+These UIs virtualize the thread. Only a window of turns exists in the DOM. HaulOut goes to the top, waits for older turns, then walks down before it reads. ChatGPT, Claude, grok.com, and Gemini are API-first; the scroll pass is still a safety net. Grok-on-X is DOM-first.
 
 ## Limits
 
@@ -469,7 +480,8 @@ chatgpt, claude, gemini, grok, markdown, json, export, userscript, local-first
 
 **v1.2**
 
-- Gemini same-origin RPC if it stays cheaper than DOM
+- Gemini same-origin RPC (shipped in 1.2.0, not yet live-checked)
+- On-page timestamp badges with an on/off switch (shipped in 1.2.0, not yet live-checked)
 - Fewer false splits on Grok-on-X
 
 **Explicitly later / maybe never**
@@ -489,6 +501,8 @@ A haul is good enough to ship when:
 - [ ] Claude project thread, project name in front matter
 - [ ] grok.com thread, API or honest DOM fallback
 - [ ] Gemini long thread: scroll actually increases captured turns vs no-scroll
+- [ ] Gemini haul is `source: api` with per-turn clocks (1.2.0)
+- [ ] 1.2.0 badges on all four sites; the switch persists across reloads; a Markdown haul has no clock text in message bodies
 - [ ] x.com/i/grok does not show the control on ordinary tweets (script may load on x.com for SPA)
 - [ ] Two hauls of the same URL have different `exported_at` and comparable `turns`
 - [ ] No request leaves the chat site origin besides the file download

@@ -19,7 +19,7 @@ Claude often blocks `javascript:` bookmarklets. The userscript is the supported 
 
 ## Compatibility
 
-**Supported sites.** HaulOut 1.1.4 has an adapter for ChatGPT (chatgpt.com, chat.openai.com), Claude (claude.ai), Gemini (gemini.google.com), Grok (grok.com), and Grok on X (`x.com/i/grok`).
+**Supported sites.** HaulOut 1.2.0 has an adapter for ChatGPT (chatgpt.com, chat.openai.com), Claude (claude.ai), Gemini (gemini.google.com), Grok (grok.com), and Grok on X (`x.com/i/grok`).
 
 **Last checked working.** Each date is the most recent successful haul on record, taken from the file's `exported_at` timestamp (UTC). There are no automated tests against the live sites.
 
@@ -30,6 +30,8 @@ Claude often blocks `javascript:` bookmarklets. The userscript is the supported 
 | Claude | 2026-09-09 | 1.1.3 |
 | Gemini | 2026-09-09 | 1.1.3 |
 | Grok on X | Not recently verified | |
+
+Version 1.2.0 added the Gemini conversation fetch and the on-page timestamps. Neither has been checked on a live site yet, so the dates above stay as recorded.
 
 Per-site notes: [`docs/COMPATIBILITY.md`](./docs/COMPATIBILITY.md).
 
@@ -53,7 +55,13 @@ The HaulOut panel shows `{n} turns · API|DOM · MD|JSON`. `n` is the turns coll
 
 ## Why it scrolls
 
-Chat sites keep only part of a long thread on the page at a time. HaulOut scrolls to the top, waits for older turns to load, then walks down before it reads. ChatGPT, Claude, and grok.com are read from the conversation API first; the scroll pass is still a safety net. Gemini and Grok on X are read from the page.
+Chat sites keep only part of a long thread on the page at a time. HaulOut scrolls to the top, waits for older turns to load, then walks down before it reads. ChatGPT, Claude, grok.com, and (since 1.2.0) Gemini are read from the conversation API first; the scroll pass is still a safety net. Grok on X is read from the page, and so is Gemini when its fetch fails.
+
+## Timestamps on the page
+
+Since 1.2.0, HaulOut shows a small clock under each message on ChatGPT, Claude, grok.com, and Gemini. The time comes from the site's own conversation data, the same data a haul reads. A message the site has not stored yet, such as a reply that is still streaming, gets no clock until it does. HaulOut never makes one up.
+
+Use the **Timestamps: on/off** switch above the Alt+Shift+E hint to hide or show them. The choice is kept in the site's local storage in your browser. The clocks sit beside each message, not inside it, so they never end up in a haul's text. Gemini keeps one clock per prompt and reply pair, so it shows under each prompt.
 
 ## Limits
 

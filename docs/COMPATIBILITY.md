@@ -2,7 +2,7 @@
 
 Single source for public compatibility copy. A site gets a "last checked working" date only from a recorded successful haul. There are no automated tests against the live sites.
 
-Current userscript: HaulOut `1.1.4` (`haulout.user.js`). Record updated: 2026-09-22.
+Current userscript: HaulOut `1.2.0` (`haulout.user.js`). Record updated: 2026-12-01.
 
 ## Supported
 
@@ -12,7 +12,7 @@ These are the sites the userscript matches and has an adapter for. Supported mea
 | --- | --- | --- |
 | ChatGPT | chatgpt.com, chat.openai.com | Conversation API first, page fallback |
 | Claude | claude.ai | Conversation API first, page fallback |
-| Gemini | gemini.google.com | Page, after the scroll walk |
+| Gemini | gemini.google.com | Conversation RPC (`hNvQHb`) first, page fallback |
 | Grok | grok.com | Conversation API first, page fallback |
 | Grok on X (SuperGrok in the spec) | x.com/i/grok, twitter.com/i/grok | Page, after the scroll walk |
 
@@ -30,14 +30,35 @@ Each date is the `exported_at` timestamp (UTC) of the most recent successful mai
 | Gemini | 2026-09-09 | 1.1.3 | dom | 111 | Haul made after the 1.1.3 duplicate-turn fix. Long-thread scroll walk exercised |
 | Grok on X | not recently verified | | | | On 2026-09-17 the button appeared after a page refresh on 1.1.3. No completed haul is on record. The 1.1.4 fix for arriving from the X timeline is not yet confirmed on a live page |
 
+1.2.0 is not in this table yet. It switched Gemini from the page to its conversation RPC and added the on-page timestamps. Neither has been checked on a live site. After a live check, add a row per site with the real date.
+
 The sample in `examples/kitchen-reno.md` is a sanitized fixture, not a compatibility check.
 
 ## Known limits
 
 - Open conversation only. Per-turn timestamps appear only when the site provides them, which in practice means API hauls.
-- Gemini and Grok on X read the rendered page. Page markup changes break them first. Grok on X uses generated class names and is the most brittle.
+- Grok on X reads the rendered page, and so does Gemini whenever its conversation RPC fails or does not parse. Page markup changes break those first. Grok on X uses generated class names and is the most brittle.
 - Claude often blocks `javascript:` bookmarklets. The userscript is the supported path there.
 - Since 1.1.4 the script loads on all of x.com and twitter.com so it survives in-app navigation. The button still appears only on Grok routes.
+
+## Timestamp badges (1.2.0)
+
+A small clock beside each message, shown from the same API data a haul reads. Off switch: **Timestamps** under the Haul out button. Nothing is shown for a message the API has not returned (a reply still streaming, a message just sent); HaulOut asks again a couple of times once streaming stops. Clocks are never written into a haul.
+
+| Site | Matched by | Clock covers |
+| --- | --- | --- |
+| ChatGPT | message id from the page to the API message id | each message |
+| Claude | position, aligned to the end of the active branch, only when every role lines up | each message |
+| Grok | `response-<id>` element id to the API responseId, bubble position as fallback | each message |
+| Gemini | position, aligned to the end of the thread, one badge per prompt | each prompt and reply pair |
+
+Not checked on a live signed-in page (as of 2026-12-01):
+
+- ChatGPT: `data-message-id` still on message nodes, and the history endpoint still `GET /backend-api/conversation/<id>`.
+- Claude: whether the page exposes any message id, the assistant selector (`data-is-streaming`), and `current_leaf_message_uuid` in the response.
+- Grok: the `response-<id>` ids and the `data-testid` bubble markers.
+- Gemini: the whole `hNvQHb` response layout (turn order, `turn[4]` as `[seconds, nanos]`, prompt and reply text positions), the page tokens read from `/app`, and that a pair clock is one time for both halves.
+- The stop-button selectors that tell HaulOut a reply is still streaming.
 
 ## What a finished haul reports
 

@@ -24,7 +24,10 @@ Seeded from `docs/PHASE_1_BRIEF.md` §11 and SPEC §13. Reorganize by brand pill
 
 ## v1.2
 
-- [ ] Gemini same-origin RPC if it stays cheaper than DOM
+- [x] Gemini same-origin RPC (`hNvQHb`) for badges and exports (1.2.0, needs a live check)
+- [x] On-page timestamp badges with an on/off switch (1.2.0, needs a live check)
+- [ ] Live-check 1.2.0 on ChatGPT, Claude, grok.com, Gemini; record dates in `docs/COMPATIBILITY.md`
+- [ ] Refresh `site/pages/home.md` and `docs/greasy-fork.md` copy (Gemini is no longer page-only) when 1.2.0 ships
 - [ ] Fewer false splits on Grok-on-X
 
 ## Later / maybe never

@@ -24,7 +24,7 @@ Also frozen:
 |---|---|
 | Domain | `haulout.dev` |
 | One-line | HaulOut pulls the open conversation off ChatGPT, Claude, Gemini, Grok, and SuperGrok as Markdown or JSON. |
-| GitHub description (350 char cap, keep short) | Pull the open AI chat off the site as Markdown or JSON. Speakers, clocks, title, export timestamp. Local only. |
+| GitHub description (350 char cap, keep short) | Pull the open AI chat off the site as Markdown or JSON. Speakers, per-turn timestamps, title, export timestamp. Local only. |
 | Userscript name | HaulOut |
 | Userscript namespace | `dev.haulout` |
 | Button title / tooltip | Haul out this conversation (Alt+Shift+E) |
@@ -141,20 +141,20 @@ Never block the tab on a remote HaulOut host. `fetch` is same-origin only.
 
 ### 6.3 Honesty rules
 
-- If a turn has no timestamp, omit it (JSON `null` / Markdown heading without an em-dash clock). Do not invent clocks.
+- If a turn has no timestamp, omit it (JSON `null` / Markdown heading without an em-dash timestamp). Do not invent timestamps.
 - If the API is partial, still prefer it over a thinner DOM scrape, and leave `source: api`. If you later detect missing tails, add `sourceCompleteness: unverified` rather than silently padding from the DOM unless you explicitly merge and document the merge.
 - Images: Markdown image syntax when a URL exists. Do not download binaries in v1.
 
 ### 6.4 Timestamp badges (1.2.0)
 
-On ChatGPT, Claude, grok.com, and Gemini, HaulOut can show a small clock beside each message. Same honesty rules as a haul:
+On ChatGPT, Claude, grok.com, and Gemini, HaulOut can show a small timestamp beside each message. Same honesty rules as a haul:
 
-- The clock is the time the site's conversation API reports. Never `Date.now()`, never guessed.
-- A message the API has not returned yet (a reply still streaming) gets no clock. After streaming stops HaulOut re-reads the API a couple of times.
+- The timestamp is the time the site's conversation API reports. Never `Date.now()`, never guessed.
+- A message the API has not returned yet (a reply still streaming) gets no timestamp. After streaming stops HaulOut re-reads the API a couple of times.
 - Badges are siblings placed after the message node, never inside it, and `htmlToMarkdown` strips `.haulout-ts-badge` as a second guard. A haul never contains badge text.
 - An on/off switch sits under the Haul out button. The choice persists in `localStorage` (`haulout:badges`). `@grant` stays `GM_info` only.
-- Matching is by message id where the page has one, otherwise by position aligned to the end of the API list and accepted only when every role lines up. Otherwise no clock.
-- Gemini keeps one clock per prompt and reply pair; the badge shows under the prompt.
+- Matching is by message id where the page has one, otherwise by position aligned to the end of the API list and accepted only when every role lines up. Otherwise no timestamp.
+- Gemini keeps one timestamp per prompt and reply pair; the badge shows under the prompt.
 - Thinking / tool blocks: include only if they are real message text. Prefer markers (`[Tool: …]`, `[Artifact: …]`) over dumping hidden chain-of-thought the UI did not show.
 
 ---
@@ -168,7 +168,7 @@ haulout-YYYY-MM-DD-<platform>-<slug>.md
 haulout-YYYY-MM-DD-<platform>-<slug>.json
 ```
 
-- Date is the **haul** date (local file clock), ISO date portion of `exportedAt`
+- Date is the **haul** date (local file timestamp), ISO date portion of `exportedAt`
 - `slug` from title, max 60, ASCII, hyphenated
 - Platform keys as in §5
 
@@ -306,7 +306,7 @@ Optional later: `/changelog`, `/platforms` (selector freshness).
 
 - Wordmark: HaulOut
 - H1: Haul out the thread.
-- Sub: Pull the open conversation off ChatGPT, Claude, Gemini, Grok, and SuperGrok as Markdown or JSON. Speakers, clocks when the site has them, title and project, export timestamp. Nothing is uploaded.
+- Sub: Pull the open conversation off ChatGPT, Claude, Gemini, Grok, and SuperGrok as Markdown or JSON. Speakers, timestamps when the site has them, title and project, export timestamp. Nothing is uploaded.
 - Primary CTA: Install userscript
 - Secondary CTA: View a sample haul
 - Fine print: Tampermonkey / Violentmonkey / Greasemonkey. Local only.
@@ -404,7 +404,7 @@ Use this as `README.md` in the public repo. Keep SPEC.md in the repo too.
 
 **Haul out the thread.**
 
-HaulOut pulls the open conversation off ChatGPT, Claude, Gemini, Grok, and SuperGrok as Markdown or JSON. Speakers, clocks when the site has them, title and project, and an export timestamp so two hauls of the same URL can be compared.
+HaulOut pulls the open conversation off ChatGPT, Claude, Gemini, Grok, and SuperGrok as Markdown or JSON. Speakers, timestamps when the site has them, title and project, and an export timestamp so two hauls of the same URL can be compared.
 
 It runs in your browser. Nothing is uploaded.
 
@@ -438,7 +438,7 @@ These UIs virtualize the thread. Only a window of turns exists in the DOM. HaulO
 ## Limits
 
 - This is the **open** conversation, not a bulk account archive.
-- Per-turn clocks are often missing from the page. API hauls are the ones with real timestamps.
+- Per-turn timestamps are often missing from the page. API hauls are the ones with real timestamps.
 - Images and uploads are referenced, not zipped.
 - `x.com/i/grok` uses hashed classes and will break first.
 - Official full-account exports still exist and are better for “everything I ever said.”
@@ -501,8 +501,8 @@ A haul is good enough to ship when:
 - [ ] Claude project thread, project name in front matter
 - [ ] grok.com thread, API or honest DOM fallback
 - [ ] Gemini long thread: scroll actually increases captured turns vs no-scroll
-- [ ] Gemini haul is `source: api` with per-turn clocks (1.2.0)
-- [ ] 1.2.0 badges on all four sites; the switch persists across reloads; a Markdown haul has no clock text in message bodies
+- [ ] Gemini haul is `source: api` with per-turn timestamps (1.2.0)
+- [ ] 1.2.0 badges on all four sites; the switch persists across reloads; a Markdown haul has no timestamp text in message bodies
 - [ ] x.com/i/grok does not show the control on ordinary tweets (script may load on x.com for SPA)
 - [ ] Two hauls of the same URL have different `exported_at` and comparable `turns`
 - [ ] No request leaves the chat site origin besides the file download

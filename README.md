@@ -59,9 +59,9 @@ Chat sites keep only part of a long thread on the page at a time. HaulOut scroll
 
 ## Timestamps on the page
 
-Since 1.2.0, HaulOut shows a small clock under each message on ChatGPT, Claude, grok.com, and Gemini. The time comes from the site's own conversation data, the same data a haul reads. A message the site has not stored yet, such as a reply that is still streaming, gets no clock until it does. HaulOut never makes one up.
+Since 1.2.0, HaulOut shows a small timestamp under each message on ChatGPT, Claude, grok.com, and Gemini. The time comes from the site's own conversation data, the same data a haul reads. A message the site has not stored yet, such as a reply that is still streaming, gets no timestamp until it does. HaulOut never makes one up.
 
-Use the **Timestamps: on/off** switch above the Alt+Shift+E hint to hide or show them. The choice is kept in the site's local storage in your browser. The clocks sit beside each message, not inside it, so they never end up in a haul's text. Gemini keeps one clock per prompt and reply pair, so it shows under each prompt.
+Use the **Timestamps: on/off** switch above the Alt+Shift+E hint to hide or show them. The choice is kept in the site's local storage in your browser. The timestamps sit beside each message, not inside it, so they never end up in a haul's text. Gemini keeps one timestamp per prompt and reply pair, so it shows under each prompt.
 
 ## Limits
 

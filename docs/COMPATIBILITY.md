@@ -43,9 +43,9 @@ The sample in `examples/kitchen-reno.md` is a sanitized fixture, not a compatibi
 
 ## Timestamp badges (1.2.0)
 
-A small clock beside each message, shown from the same API data a haul reads. Off switch: **Timestamps** under the Haul out button. Nothing is shown for a message the API has not returned (a reply still streaming, a message just sent); HaulOut asks again a couple of times once streaming stops. Clocks are never written into a haul.
+A small timestamp beside each message, shown from the same API data a haul reads. Off switch: **Timestamps** under the Haul out button. Nothing is shown for a message the API has not returned (a reply still streaming, a message just sent); HaulOut asks again a couple of times once streaming stops. Timestamps are never written into a haul.
 
-| Site | Matched by | Clock covers |
+| Site | Matched by | Timestamp covers |
 | --- | --- | --- |
 | ChatGPT | message id from the page to the API message id | each message |
 | Claude | position, aligned to the end of the active branch, only when every role lines up | each message |
@@ -57,7 +57,7 @@ Not checked on a live signed-in page (as of 2026-12-01):
 - ChatGPT: `data-message-id` still on message nodes, and the history endpoint still `GET /backend-api/conversation/<id>`.
 - Claude: whether the page exposes any message id, the assistant selector (`data-is-streaming`), and `current_leaf_message_uuid` in the response.
 - Grok: the `response-<id>` ids and the `data-testid` bubble markers.
-- Gemini: the whole `hNvQHb` response layout (turn order, `turn[4]` as `[seconds, nanos]`, prompt and reply text positions), the page tokens read from `/app`, and that a pair clock is one time for both halves.
+- Gemini: the whole `hNvQHb` response layout (turn order, `turn[4]` as `[seconds, nanos]`, prompt and reply text positions), the page tokens read from `/app`, and that a pair timestamp is one time for both halves.
 - The stop-button selectors that tell HaulOut a reply is still streaming.
 
 ## What a finished haul reports

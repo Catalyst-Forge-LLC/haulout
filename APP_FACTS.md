@@ -4,7 +4,7 @@ name: HaulOut
 type: userscript
 status: active
 license: MIT
-version: 1.1.12
+version: 1.1.13
 homepage: https://haulout.dev
 repository: https://github.com/Catalyst-Forge-LLC/haulout
 stack:

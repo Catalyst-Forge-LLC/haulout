@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HaulOut
 // @namespace    dev.haulout
-// @version      1.2.0
+// @version      1.2.1
 // @description  Haul out the open ChatGPT / Claude / Gemini / Grok / SuperGrok conversation as Markdown or JSON.
 // @author       Catalyst Forge LLC
 // @license      MIT
@@ -518,7 +518,7 @@
     resetBadgeState("");
   }
   try {
-    console.info("[HaulOut] " + ((typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.2.0") + " on " + location.host + location.pathname);
+    console.info("[HaulOut] " + ((typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.2.1") + " on " + location.host + location.pathname);
   } catch (_) {}
 
   const boot = () => {
@@ -534,7 +534,7 @@
   hookSpa();
 
 async function haulOut() {
-  const VERSION = "1.2.0";
+  const VERSION = "1.2.1";
   const exportedAt = new Date().toISOString();
 
   const href = location.href;

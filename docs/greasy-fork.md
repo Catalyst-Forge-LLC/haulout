@@ -70,7 +70,7 @@ Then:
    `https://raw.githubusercontent.com/Catalyst-Forge-LLC/haulout/main/haulout.user.js`  
    plus the account webhook on https://greasyfork.org/en/users/webhook-info
 
-Bump `@version` on every real userscript change or managers will not pull updates.
+Bump the version in the root `package.json` on every real userscript change, then run `pnpm version:sync` (or `pnpm ship`, which does that before copying the file). That writes `@version`. Managers will not pull an update if that number does not increase.
 
 ---
 

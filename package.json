@@ -1,6 +1,6 @@
 {
 	"name": "haulout",
-	"version": "1.1.14",
+	"version": "1.2.0",
 	"type": "module",
 	"description": "Pull the open AI chat off the site as Markdown or JSON. Speakers, per-turn timestamps, title, export timestamp. Local only.",
 	"license": "MIT",
@@ -30,6 +30,7 @@
 		"site:build": "pnpm --dir site run build",
 		"site:check": "pnpm --dir site run check",
 		"site:deploy": "pnpm --dir site run ship",
+		"version:sync": "node scripts/sync-version.mjs",
 		"ship": "pnpm --dir site run ship"
 	},
 	"engines": {

@@ -53,7 +53,7 @@ The HaulOut panel shows `{n} turns · API|DOM · MD|JSON`. `n` is what HaulOut c
 
 ## Compatibility
 
-**Supported sites.** HaulOut 1.1.4 has an adapter for ChatGPT (chatgpt.com, chat.openai.com), Claude (claude.ai), Gemini (gemini.google.com), Grok (grok.com), and Grok on X (`x.com/i/grok`). ChatGPT, Claude, and Grok read the site's conversation API first. Gemini and Grok on X read the page after scrolling, so they break first when a site changes its layout.
+**Supported sites.** HaulOut 1.2.0 has an adapter for ChatGPT (chatgpt.com, chat.openai.com), Claude (claude.ai), Gemini (gemini.google.com), Grok (grok.com), and Grok on X (`x.com/i/grok`). ChatGPT, Claude, grok.com, and Gemini are read from the conversation API first. Grok on X is read from the page, and so is Gemini when its fetch fails.
 
 **Last checked working.** Each date is the most recent successful haul on record, taken from the file's `exported_at` timestamp (UTC). There are no automated tests against the live sites.
 
@@ -65,7 +65,7 @@ The HaulOut panel shows `{n} turns · API|DOM · MD|JSON`. `n` is what HaulOut c
 | Gemini | 2026-09-09 | 1.1.3 |
 | Grok on X | Not recently verified | |
 
-Claude and Gemini were last hauled on 1.1.3. Version 1.1.4 only changed how Grok on X is detected, and that path does not have a completed haul on record yet.
+Claude and Gemini were last hauled on 1.1.3. Version 1.2.0 added the Gemini conversation fetch and the on-page timestamps. Neither has been checked on a live site yet, so the dates above stay as recorded.
 
 Details and notes per site: [`docs/COMPATIBILITY.md`](https://github.com/Catalyst-Forge-LLC/haulout/blob/main/docs/COMPATIBILITY.md).
 

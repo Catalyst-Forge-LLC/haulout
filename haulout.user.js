@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HaulOut
 // @namespace    dev.haulout
-// @version      1.1.4
+// @version      1.2.0
 // @description  Haul out the open ChatGPT / Claude / Gemini / Grok / SuperGrok conversation as Markdown or JSON.
 // @author       Catalyst Forge LLC
 // @license      MIT
@@ -31,6 +31,7 @@
 
   const BTN_ID = "haulout-fab";
   let busy = false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function hostMatches(host, domain) {
     return host === domain || host.endsWith("." + domain);
@@ -65,7 +66,10 @@
       if (hostEl) hostEl.remove();
       return;
     }
-    if (hostEl) return;
+    if (hostEl) {
+      syncBadgeToggle();
+      return;
+    }
 
     hostEl = document.createElement("div");
     hostEl.id = BTN_ID;
@@ -96,15 +100,20 @@
         button:hover { background: #1c1c1f; }
         button[disabled] { opacity: .55; cursor: wait; }
         .hint { color: #a1a1aa; font-size: 11px; padding-right: 4px; }
+        button.mini { padding: 6px 10px; font: 500 11px/1 -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif; background: #18181b; color: #a1a1aa; box-shadow: none; }
+        button.mini[aria-pressed="true"] { color: #fafafa; }
       </style>
       <div class="wrap">
         <button type="button" id="go" title="Haul out this conversation (Alt+Shift+E)">Haul out</button>
+        <button type="button" id="ts" class="mini" aria-pressed="true" title="Show or hide the message timestamps HaulOut adds to the page">Timestamps: on</button>
         <div class="hint">Alt+Shift+E</div>
       </div>
     `;
     const go = shadow.getElementById("go");
     go.addEventListener("click", () => startExport(go));
+    shadow.getElementById("ts").addEventListener("click", () => setBadgesEnabled(!badgesEnabled()));
     document.documentElement.appendChild(hostEl);
+    syncBadgeToggle();
   }
 
   async function startExport(btn) {
@@ -129,15 +138,17 @@
       if (typeof orig !== "function") return;
       history[name] = function () {
         const ret = orig.apply(this, arguments);
-        queueMicrotask(ensureButton);
-        setTimeout(ensureButton, 400);
+        const refresh = () => { ensureButton(); scheduleBadgeTick(); };
+        queueMicrotask(refresh);
+        setTimeout(refresh, 400);
         return ret;
       };
     };
     wrap("pushState");
     wrap("replaceState");
-    window.addEventListener("popstate", ensureButton);
-    setInterval(ensureButton, 2000);
+    window.addEventListener("popstate", () => { ensureButton(); scheduleBadgeTick(); });
+    // Backstop: a userscript sandbox may not see the page's own pushState calls.
+    setInterval(() => { ensureButton(); scheduleBadgeTick(); }, 2000);
   }
 
   document.addEventListener("keydown", (e) => {
@@ -149,23 +160,383 @@
     }
   }, true);
 
+  /* ------------------------------------------------------------------ */
+  /* Timestamp badges                                                    */
+  /* ------------------------------------------------------------------ */
+  // Small clocks beside each message, taken from the same conversation API data
+  // the export reads. Display only: never written into an export, never invented
+  // (no Date.now()), and nothing is shown for a message the API has not returned
+  // yet (for example one still streaming). Each badge is a sibling placed AFTER
+  // its message node, so the export scrapers never read it; htmlToMarkdown also
+  // strips .haulout-ts-badge as a second guard.
+  // Selector notes: "verified" = the export scrapers already use it in this file.
+  // "UNVERIFIED" = taken from community reports, needs a live signed-in check.
+  const BADGE_CLASS = "haulout-ts-badge";
+  const BADGE_PREF_KEY = "haulout:badges";
+  const BADGE_MAX_RETRIES = 2;
+  const TS = {
+    key: "",
+    turns: null,
+    byId: Object.create(null),
+    fetching: false,
+    lastFetch: 0,
+    retries: 0,
+    seq: 0,
+    sawStreaming: false
+  };
+  let badgePrefMem = null;
+  let badgeObserver = null;
+  let badgeRaf = 0;
+  let badgeTimer = 0;
+  let geminiTokens = null;
+
+  function curPath() {
+    return location.pathname || "";
+  }
+
+  function queryFirst(selectors) {
+    for (const sel of selectors) {
+      let found = [];
+      try { found = [...document.querySelectorAll(sel)]; } catch (_) {}
+      if (found.length) return found;
+    }
+    return [];
+  }
+
+  function outermost(els) {
+    return els.filter((el) => !els.some((o) => o !== el && o.contains(el)));
+  }
+
+  // Ordered fallbacks per platform. collect() returns { nodes, tail }.
+  // Nodes carry el, id (matched against API ids) and role. When tail is true
+  // there are no ids in the DOM, so the loaded nodes are aligned to the END of
+  // the API list and only accepted when every role lines up.
+  const BADGE_ADAPTERS = {
+    chatgpt: {
+      streaming: ['[data-testid="stop-button"]', 'button[aria-label*="Stop" i]'], // UNVERIFIED
+      collect() {
+        // [data-message-author-role] verified (domChatGPT). data-message-id equals the
+        // mapping message id (community reports). section[data-turn-id] UNVERIFIED.
+        const els = queryFirst(["[data-message-author-role]", "[data-message-id]", "section[data-turn-id]"]);
+        const nodes = [];
+        els.forEach((el) => {
+          const attr = el.getAttribute("data-message-author-role") || el.getAttribute("data-turn");
+          const role = normalizeRole(attr);
+          if (attr && !role) return;
+          const id = el.getAttribute("data-message-id") || el.getAttribute("data-turn-id");
+          if (id) nodes.push({ el, id, role });
+        });
+        return { nodes, tail: false };
+      }
+    },
+    claude: {
+      streaming: ['[data-is-streaming="true"]'], // verified attribute (domClaude); value true UNVERIFIED
+      collect() {
+        // user-message and data-is-streaming verified (domClaude). No message uuid is known
+        // to exist in the DOM, so data-message-id is tried and is UNVERIFIED. Matching is tail-aligned.
+        const users = queryFirst(['[data-testid="user-message"]', "div.font-user-message", "div.\\!font-user-message"]);
+        const asst = queryFirst(["div[data-is-streaming]", ".font-claude-response"]);
+        const nodes = [
+          ...users.map((el) => ({ el, role: "user" })),
+          ...asst.map((el) => ({ el, role: "assistant" }))
+        ].sort((a, b) => docOrder(a.el, b.el));
+        nodes.forEach((n) => { n.id = n.el.getAttribute("data-message-id") || null; });
+        return { nodes, tail: true };
+      }
+    },
+    grok: {
+      streaming: ['button[aria-label*="Stop" i]'], // UNVERIFIED
+      collect() {
+        // id="response-<responseId>" is UNVERIFIED (community reports); it equals the API responseId.
+        const withIds = outermost(queryFirst(['[id^="response-"]']));
+        if (withIds.length) {
+          return {
+            nodes: withIds.map((el) => ({
+              el,
+              id: el.id.replace(/^response-/, ""),
+              role: el.querySelector('[data-testid="user-message"]') ? "user"
+                : el.querySelector('[data-testid="assistant-message"]') ? "assistant" : null
+            })),
+            tail: false
+          };
+        }
+        // Fallback with no ids: data-testid bubbles (UNVERIFIED) or .message-bubble (verified, domGrok), tail-aligned.
+        const bubbles = queryFirst(['[data-testid="user-message"], [data-testid="assistant-message"]', ".message-bubble"]);
+        return {
+          nodes: bubbles.map((el) => {
+            const tid = el.getAttribute("data-testid");
+            const wrap = el.closest("[class*='items-end'], [class*='items-start']") || el.parentElement;
+            const cls = (wrap && wrap.className || "") + " " + (el.className || "");
+            const role = tid === "user-message" ? "user" : tid === "assistant-message" ? "assistant"
+              : (/items-end/.test(cls) ? "user" : "assistant");
+            return { el, id: null, role };
+          }),
+          tail: true
+        };
+      }
+    },
+    gemini: {
+      // One clock per prompt and reply pair, shown under the prompt only.
+      pair: true,
+      streaming: ['button[aria-label*="Stop" i]'], // UNVERIFIED
+      turnFilter: (t) => t.role === "user",
+      collect() {
+        // user-query verified (domGemini). No ids known in the DOM, so tail-aligned.
+        const els = queryFirst(["user-query"]);
+        return { nodes: els.map((el) => ({ el, id: null, role: "user" })), tail: true };
+      }
+    }
+  };
+
+  function badgesEnabled() {
+    if (badgePrefMem !== null) return badgePrefMem;
+    try { return localStorage.getItem(BADGE_PREF_KEY) !== "0"; } catch (_) { return true; }
+  }
+
+  function setBadgesEnabled(on) {
+    badgePrefMem = !!on;
+    try { localStorage.setItem(BADGE_PREF_KEY, on ? "1" : "0"); } catch (_) {}
+    syncBadgeToggle();
+    if (on) {
+      startBadgeLayer();
+      scheduleBadgeTick();
+    } else {
+      stopBadgeLayer();
+    }
+  }
+
+  function syncBadgeToggle() {
+    const fab = document.getElementById(BTN_ID);
+    const btn = fab && fab.shadowRoot && fab.shadowRoot.getElementById("ts");
+    if (!btn) return;
+    const on = badgesEnabled();
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.textContent = on ? "Timestamps: on" : "Timestamps: off";
+    btn.hidden = !BADGE_ADAPTERS[currentPlatform()];
+  }
+
+  function conversationIdFor(p) {
+    const path = curPath();
+    if (p === "chatgpt") return (path.match(/\/c\/([a-zA-Z0-9-]+)/) || [])[1] || null;
+    if (p === "claude") return (path.match(/\/chat\/([0-9a-f-]{36})/i) || [])[1] || null;
+    if (p === "grok") return (path.match(/\/c\/([^/?#]+)/) || [])[1] || null;
+    if (p === "gemini") {
+      return (path.match(/\/(?:app|chat)\/([a-zA-Z0-9_-]+)/) || path.match(/\/gem\/[^/]+\/([a-zA-Z0-9_-]+)/) || [])[1] || null;
+    }
+    return null;
+  }
+
+  function removeBadges() {
+    document.querySelectorAll("." + BADGE_CLASS).forEach((n) => n.remove());
+  }
+
+  // New conversation (or toggled back on): drop ids, ordered turns and badges,
+  // and make any fetch still in flight for the old one ignore its result.
+  function resetBadgeState(key) {
+    TS.seq++;
+    TS.key = key;
+    TS.turns = null;
+    TS.byId = Object.create(null);
+    TS.fetching = false;
+    TS.lastFetch = 0;
+    TS.retries = 0;
+    TS.sawStreaming = false;
+    removeBadges();
+  }
+
+  function isStreaming(ad) {
+    return ad.streaming.some((sel) => {
+      try { return !!document.querySelector(sel); } catch (_) { return false; }
+    });
+  }
+
+  async function requestTimestamps(platform) {
+    if (TS.fetching) return;
+    const seq = TS.seq;
+    TS.fetching = true;
+    TS.lastFetch = Date.now();
+    try {
+      const convo = await fetchViaApi(platform);
+      if (seq !== TS.seq) return;
+      const turns = ((convo && convo.turns) || []).map((t) => {
+        const ms = t.timestamp ? Date.parse(t.timestamp) : NaN;
+        return { id: t.id || null, role: t.role, ms: Number.isFinite(ms) ? ms : null };
+      });
+      const byId = Object.create(null);
+      turns.forEach((t) => { if (t.id && t.ms) byId[t.id] = t.ms; });
+      TS.turns = turns;
+      TS.byId = byId;
+    } catch (err) {
+      if (seq === TS.seq) {
+        if (TS.turns === null) TS.turns = [];
+        console.debug("[HaulOut] timestamp fetch failed:", err);
+      }
+    } finally {
+      if (seq === TS.seq) {
+        TS.fetching = false;
+        scheduleBadgeTick();
+      }
+    }
+  }
+
+  function matchBadges(ad, collected) {
+    const nodes = collected.nodes;
+    const out = new Array(nodes.length).fill(null);
+    nodes.forEach((n, i) => {
+      if (n.id && TS.byId[n.id]) out[i] = TS.byId[n.id];
+    });
+    if (collected.tail && nodes.length) {
+      const turns = (TS.turns || []).filter(ad.turnFilter || (() => true));
+      if (nodes.length <= turns.length) {
+        const off = turns.length - nodes.length;
+        const rolesAlign = nodes.every((n, i) => !n.role || !turns[off + i].role || n.role === turns[off + i].role);
+        if (rolesAlign) {
+          nodes.forEach((n, i) => {
+            if (out[i] == null && turns[off + i].ms) out[i] = turns[off + i].ms;
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  function formatBadgeTime(ms) {
+    const d = new Date(ms);
+    const opts = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+    return d.toLocaleString(undefined, opts);
+  }
+
+  function renderBadge(node, ms, ad) {
+    const el = node.el;
+    if (!el.parentNode) return;
+    const next = el.nextElementSibling;
+    let badge = next && next.classList && next.classList.contains(BADGE_CLASS) ? next : null;
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.className = BADGE_CLASS;
+      badge.setAttribute("contenteditable", "false");
+      badge.style.cssText = [
+        "display:block",
+        "font:11px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif",
+        "color:#888",
+        "opacity:.75",
+        "margin:2px 0 6px",
+        "user-select:none",
+        "-webkit-user-select:none",
+        "cursor:default",
+        "text-align:" + (node.role === "user" ? "right" : "left")
+      ].join(";");
+      el.insertAdjacentElement("afterend", badge);
+    }
+    if (badge.getAttribute("data-haulout-ms") !== String(ms)) {
+      const d = new Date(ms);
+      badge.setAttribute("data-haulout-ms", String(ms));
+      badge.textContent = formatBadgeTime(ms);
+      badge.title = d.toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) +
+        (ad.pair ? " (prompt and reply share this time)" : "");
+    }
+  }
+
+  function badgeTick() {
+    badgeRaf = 0;
+    try {
+      if (!badgesEnabled()) return;
+      const platform = currentPlatform();
+      const ad = platform && BADGE_ADAPTERS[platform];
+      if (!ad) {
+        if (TS.key) { resetBadgeState(""); }
+        return;
+      }
+      const id = conversationIdFor(platform);
+      const key = id ? platform + ":" + id : "";
+      if (key !== TS.key) resetBadgeState(key);
+      if (!key) return;
+
+      const streaming = isStreaming(ad);
+      if (streaming) TS.sawStreaming = true;
+      else if (TS.sawStreaming) { TS.sawStreaming = false; TS.retries = 0; }
+
+      if (TS.turns === null) {
+        requestTimestamps(platform);
+        return;
+      }
+      const collected = ad.collect();
+      const matched = matchBadges(ad, collected);
+      let missing = 0;
+      collected.nodes.forEach((n, i) => {
+        if (matched[i]) renderBadge(n, matched[i], ad);
+        else missing++;
+      });
+      // Messages the API had not returned yet (just sent, or finished streaming):
+      // ask again, a couple of times, once the reply has stopped streaming.
+      if (missing && !streaming && !TS.fetching && TS.retries < BADGE_MAX_RETRIES) {
+        const wait = 4000 - (Date.now() - TS.lastFetch);
+        if (wait > 0) {
+          scheduleBadgeTick(wait);
+        } else {
+          TS.retries++;
+          requestTimestamps(platform);
+        }
+      }
+    } catch (err) {
+      console.debug("[HaulOut] badge pass failed:", err);
+    }
+  }
+
+  function scheduleBadgeTick(delay) {
+    if (!badgesEnabled()) return;
+    if (delay > 0) {
+      clearTimeout(badgeTimer);
+      badgeTimer = setTimeout(() => scheduleBadgeTick(0), delay);
+      return;
+    }
+    if (badgeRaf) return;
+    badgeRaf = requestAnimationFrame(badgeTick);
+  }
+
+  function isOwnMutation(r) {
+    if (r.target && r.target.nodeType === 1 && r.target.classList.contains(BADGE_CLASS)) return true;
+    const nodes = [...r.addedNodes, ...r.removedNodes];
+    return nodes.length > 0 && nodes.every((n) =>
+      n.nodeType === 1 && (n.classList.contains(BADGE_CLASS) || n.id === BTN_ID || n.id === "haulout-ui"));
+  }
+
+  function startBadgeLayer() {
+    if (badgeObserver || !badgesEnabled() || !document.documentElement) return;
+    badgeObserver = new MutationObserver((records) => {
+      if (records.every(isOwnMutation)) return;
+      scheduleBadgeTick();
+    });
+    badgeObserver.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
+  function stopBadgeLayer() {
+    if (badgeObserver) { badgeObserver.disconnect(); badgeObserver = null; }
+    if (badgeRaf) { cancelAnimationFrame(badgeRaf); badgeRaf = 0; }
+    clearTimeout(badgeTimer);
+    resetBadgeState("");
+  }
   try {
-    console.info("[HaulOut] " + ((typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.1.4") + " on " + location.host + location.pathname);
+    console.info("[HaulOut] " + ((typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.2.0") + " on " + location.host + location.pathname);
   } catch (_) {}
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", ensureButton);
-  } else {
+  const boot = () => {
     ensureButton();
+    startBadgeLayer();
+    scheduleBadgeTick();
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
   }
   hookSpa();
 
 async function haulOut() {
-  const VERSION = "1.1.4";
+  const VERSION = "1.2.0";
   const exportedAt = new Date().toISOString();
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const path = location.pathname || "";
   const href = location.href;
   const platform = currentPlatform();
 
@@ -228,6 +599,7 @@ async function haulOut() {
     console.error(err);
     ui.fail(err && err.message ? err.message : String(err));
   }
+}
 
   /* ------------------------------------------------------------------ */
   /* UI                                                                  */
@@ -376,6 +748,7 @@ async function haulOut() {
     if (p === "chatgpt") return fetchChatGPT();
     if (p === "claude") return fetchClaude();
     if (p === "grok") return fetchGrok();
+    if (p === "gemini") return fetchGemini();
     return null;
   }
 
@@ -397,7 +770,7 @@ async function haulOut() {
   }
 
   async function fetchChatGPT() {
-    const id = (path.match(/\/c\/([a-zA-Z0-9-]+)/) || [])[1];
+    const id = (curPath().match(/\/c\/([a-zA-Z0-9-]+)/) || [])[1];
     if (!id) return null;
     const session = await jget("/api/auth/session");
     const token = session && session.accessToken;
@@ -462,7 +835,7 @@ async function haulOut() {
   }
 
   function guessChatGPTProject() {
-    const m = path.match(/\/g\/g-p-([a-zA-Z0-9]+)(?:-([^/]+))?/);
+    const m = curPath().match(/\/g\/g-p-([a-zA-Z0-9]+)(?:-([^/]+))?/);
     if (m) return decodeURIComponent((m[2] || m[1]).replace(/-/g, " "));
     const crumb = document.querySelector("nav [data-project-name], a[href*='/g/']");
     if (crumb && crumb.textContent) return cleanText(crumb.textContent);
@@ -470,7 +843,7 @@ async function haulOut() {
   }
 
   async function fetchClaude() {
-    const id = (path.match(/\/chat\/([0-9a-f-]{36})/i) || [])[1];
+    const id = (curPath().match(/\/chat\/([0-9a-f-]{36})/i) || [])[1];
     if (!id) return null;
     const orgs = await jget("/api/organizations");
     const cookieOrg = (document.cookie.match(/lastActiveOrg=([^;]+)/) || [])[1];
@@ -489,7 +862,7 @@ async function haulOut() {
       } catch (_) { /* try next org */ }
     }
     if (!data) throw new Error("Claude conversation API failed");
-    const raw = data.chat_messages || data.messages || [];
+    const raw = claudeActiveBranch(data);
     const turns = raw.map((m) => {
       const role = normalizeRole(m.sender || m.role || (m.author && m.author.role));
       const text = claudeText(m);
@@ -515,6 +888,24 @@ async function haulOut() {
     };
   }
 
+  // Claude returns every branch (edits, retries) in chat_messages. Follow the one
+  // on screen: current_leaf_message_uuid, then parent_message_uuid up to the root.
+  function claudeActiveBranch(data) {
+    const all = data.chat_messages || data.messages || [];
+    const leaf = data.current_leaf_message_uuid;
+    if (!leaf || !Array.isArray(all) || !all.length) return all;
+    if (!all.some((m) => m.parent_message_uuid)) return all;
+    const byUuid = new Map(all.map((m) => [m.uuid || m.id, m]));
+    const chain = [];
+    const seen = new Set();
+    let cur = byUuid.get(leaf);
+    while (cur && !seen.has(cur.uuid || cur.id)) {
+      seen.add(cur.uuid || cur.id);
+      chain.push(cur);
+      cur = byUuid.get(cur.parent_message_uuid);
+    }
+    return chain.length ? chain.reverse() : all;
+  }
   function claudeText(m) {
     if (typeof m.text === "string" && m.text.trim()) return m.text.trim();
     const parts = [];
@@ -539,14 +930,14 @@ async function haulOut() {
   }
 
   function guessClaudeProject() {
-    const m = path.match(/\/project\/([0-9a-f-]+)/i);
+    const m = curPath().match(/\/project\/([0-9a-f-]+)/i);
     const label = document.querySelector("a[href*='/project/']");
     if (label && label.textContent) return cleanText(label.textContent);
     return m ? m[1] : null;
   }
 
   async function fetchGrok() {
-    const id = (path.match(/\/c\/([^/?#]+)/) || path.match(/conversation=([^&]+)/) || [])[1];
+    const id = (curPath().match(/\/c\/([^/?#]+)/) || curPath().match(/conversation=([^&]+)/) || [])[1];
     if (!id) return null;
     const enc = encodeURIComponent(id);
     let detail = null;
@@ -597,6 +988,158 @@ async function haulOut() {
     };
   }
 
+  // Gemini: same-origin batchexecute RPC "hNvQHb" (read chat). The response layout
+  // is reverse-engineered by third parties and UNVERIFIED against a live session
+  // by HaulOut (see docs/COMPATIBILITY.md): payload[0] = turns, payload[1] = cursor
+  // for older turns; per turn t[0] = [convId, responseId], t[2][0][0] = prompt text,
+  // t[3][0][0][1][0] = reply text, t[4] = [epochSeconds, nanos]. Gemini keeps one
+  // clock per prompt and reply pair, so both turns of a pair carry the same time.
+  // If the layout does not parse, this returns null and the export reads the page.
+  async function fetchGemini() {
+    const cid = geminiConversationKey();
+    if (!cid) return null;
+    let tokens = await geminiGetTokens(false);
+    let rows = await geminiReadChat(cid, tokens);
+    if (!rows.length) {
+      tokens = await geminiGetTokens(true);
+      rows = await geminiReadChat(cid, tokens);
+    }
+    const seen = new Set();
+    const pairs = [];
+    rows.forEach((t, i) => {
+      const rid = t && t[0] && t[0][1];
+      if (typeof rid !== "string" || seen.has(rid)) return;
+      seen.add(rid);
+      pairs.push({
+        rid,
+        i,
+        prompt: geminiString(t[2] && t[2][0] && t[2][0][0]),
+        reply: geminiString(t[3] && t[3][0] && t[3][0][0] && t[3][0][0][1] && t[3][0][0][1][0]),
+        ms: geminiMs(t[4])
+      });
+    });
+    // Oldest first by the RPC's own clock. Without clocks, assume pages arrive newest first.
+    pairs.sort((a, b) => ((a.ms || 0) - (b.ms || 0)) || (b.i - a.i));
+    const turns = [];
+    pairs.forEach((p) => {
+      const iso = p.ms ? new Date(p.ms).toISOString() : null;
+      if (p.prompt) turns.push({ id: p.rid + ":user", role: "user", speaker: "You", timestamp: iso, text: p.prompt });
+      if (p.reply) turns.push({ id: p.rid, role: "assistant", speaker: "Gemini", timestamp: iso, text: p.reply });
+    });
+    if (!turns.some((t) => t.role === "assistant")) return null;
+    const clocks = pairs.map((p) => p.ms).filter(Boolean);
+    return {
+      conversationId: cid.replace(/^c_/, ""),
+      title: guessTitle("gemini"),
+      project: null,
+      createdAt: clocks.length ? new Date(Math.min(...clocks)).toISOString() : null,
+      updatedAt: clocks.length ? new Date(Math.max(...clocks)).toISOString() : null,
+      turns
+    };
+  }
+
+  function geminiConversationKey() {
+    const id = conversationIdFor("gemini");
+    if (!id) return null;
+    return id.startsWith("c_") ? id : "c_" + id;
+  }
+
+  function geminiPrefix() {
+    return (curPath().match(/^\/u\/\d+/) || [""])[0];
+  }
+
+  function geminiString(v) {
+    return typeof v === "string" ? v.trim() : "";
+  }
+
+  function geminiMs(v) {
+    if (Array.isArray(v) && typeof v[0] === "number" && v[0] > 1e9) {
+      return v[0] * 1000 + Math.floor((Number(v[1]) || 0) / 1e6);
+    }
+    if (typeof v === "number" && v > 1e9) return v * 1000;
+    return null;
+  }
+
+  // Page tokens the app itself sends with every batchexecute call.
+  async function geminiGetTokens(force) {
+    if (geminiTokens && !force && Date.now() - geminiTokens.time < 10 * 60 * 1000) return geminiTokens;
+    const res = await fetch(location.origin + geminiPrefix() + "/app", { credentials: "include" });
+    if (!res.ok) throw new Error(res.status + " /app");
+    const html = await res.text();
+    const pick = (name) => {
+      const raw = (html.match(new RegExp('"' + name + '":"([^"]+)"')) || [])[1] || "";
+      try { return JSON.parse('"' + raw + '"'); } catch (_) { return raw; }
+    };
+    const token = pick("SNlM0e");
+    if (!token) throw new Error("Gemini page token not found");
+    geminiTokens = { token, bl: pick("cfb2h"), sid: pick("FdrFJe"), time: Date.now() };
+    return geminiTokens;
+  }
+
+  async function geminiReadChat(cid, tokens) {
+    const rows = [];
+    const seenCursors = new Set();
+    let cursor = null;
+    for (let page = 0; page < 60; page++) {
+      const payload = [cid, 50, cursor, 1, [1], [4], null, 1];
+      const params = new URLSearchParams({
+        rpcids: "hNvQHb",
+        "source-path": curPath(),
+        hl: document.documentElement.lang || "en",
+        _reqid: String(100000 + Math.floor(Math.random() * 900000)),
+        rt: "c"
+      });
+      if (tokens.bl) params.set("bl", tokens.bl);
+      if (tokens.sid) params.set("f.sid", tokens.sid);
+      const body = new URLSearchParams({
+        "f.req": JSON.stringify([[["hNvQHb", JSON.stringify(payload), null, "generic"]]]),
+        at: tokens.token
+      });
+      const res = await fetch(location.origin + geminiPrefix() + "/_/BardChatUi/data/batchexecute?" + params.toString(), {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: body.toString()
+      });
+      if (!res.ok) throw new Error(res.status + " batchexecute");
+      const data = parseBatchExecute(await res.text(), "hNvQHb");
+      const turns = data && Array.isArray(data[0]) ? data[0] : [];
+      if (!turns.length) break;
+      rows.push(...turns);
+      const next = typeof data[1] === "string" && data[1] ? data[1] : null;
+      if (!next || seenCursors.has(next)) break;
+      seenCursors.add(next);
+      cursor = next;
+    }
+    return rows;
+  }
+
+  // Strip Google's )]}' prefix, then read length-prefixed lines until the
+  // wrb.fr frame for this RPC; its third field is itself JSON text.
+  function parseBatchExecute(text, rpcId) {
+    const cleaned = String(text || "").replace(/^\)\]\}'\s*/, "");
+    for (const line of cleaned.split("\n")) {
+      const s = line.trim();
+      if (!s.startsWith("[")) continue;
+      let parsed;
+      try { parsed = JSON.parse(s); } catch (_) { continue; }
+      const raw = findRpcPayload(parsed, rpcId);
+      if (raw) {
+        try { return JSON.parse(raw); } catch (_) { /* try the next line */ }
+      }
+    }
+    return null;
+  }
+
+  function findRpcPayload(v, rpcId) {
+    if (!Array.isArray(v)) return null;
+    if (v[0] === "wrb.fr" && v[1] === rpcId && typeof v[2] === "string") return v[2];
+    for (const c of v) {
+      const m = findRpcPayload(c, rpcId);
+      if (m) return m;
+    }
+    return null;
+  }
   /* ------------------------------------------------------------------ */
   /* DOM extractors                                                      */
   /* ------------------------------------------------------------------ */
@@ -633,7 +1176,7 @@ async function haulOut() {
       if (t) turns.push(t);
     });
     return {
-      conversationId: (path.match(/\/c\/([a-zA-Z0-9-]+)/) || [])[1] || null,
+      conversationId: (curPath().match(/\/c\/([a-zA-Z0-9-]+)/) || [])[1] || null,
       title: guessTitle("chatgpt"),
       project: guessChatGPTProject(),
       turns
@@ -652,7 +1195,7 @@ async function haulOut() {
       if (t) turns.push(t);
     });
     return {
-      conversationId: (path.match(/\/chat\/([0-9a-f-]+)/i) || [])[1] || null,
+      conversationId: (curPath().match(/\/chat\/([0-9a-f-]+)/i) || [])[1] || null,
       title: guessTitle("claude"),
       project: guessClaudeProject(),
       turns
@@ -676,7 +1219,7 @@ async function haulOut() {
       }
     });
     return {
-      conversationId: (path.match(/\/app\/([a-zA-Z0-9_-]+)/) || [])[1] || null,
+      conversationId: (curPath().match(/\/app\/([a-zA-Z0-9_-]+)/) || [])[1] || null,
       title: guessTitle("gemini"),
       project: null,
       turns: dedupeAdjacentTurns(turns)
@@ -729,7 +1272,7 @@ async function haulOut() {
       if (t) turns.push(t);
     });
     return {
-      conversationId: (path.match(/\/c\/([^/?#]+)/) || [])[1] || null,
+      conversationId: (curPath().match(/\/c\/([^/?#]+)/) || [])[1] || null,
       title: guessTitle("grok"),
       project: null,
       turns
@@ -767,7 +1310,7 @@ async function haulOut() {
   /* ------------------------------------------------------------------ */
   function htmlToMarkdown(root) {
     const clone = root.cloneNode(true);
-    clone.querySelectorAll("script,style,button,svg,nav,input,textarea,[aria-hidden='true']").forEach((n) => n.remove());
+    clone.querySelectorAll("script,style,button,svg,nav,input,textarea,[aria-hidden='true'],.haulout-ts-badge").forEach((n) => n.remove());
     const walk = (node) => {
       if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, " ");
       if (node.nodeType !== 1) return "";
@@ -947,6 +1490,5 @@ async function haulOut() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
-}
 
 })();

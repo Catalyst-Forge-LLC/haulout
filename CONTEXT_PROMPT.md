@@ -82,9 +82,12 @@ Bad: “Rescue your AI memories with one click.”
 
 - Swap haulout.dev hero CTA to the Greasy Fork Install URL once the script id exists
 - Copy-to-clipboard / remember last format (v1.1)
-- Gemini RPC (v1.2)
 
 ## Recent changes
+
+### Session 5 - 2026-12-01
+
+1.2.0 on branch `feat/timestamp-badges` (not shipped): on-page timestamp badges with an on/off switch, Gemini export through the `hNvQHb` RPC with a DOM fallback, Claude exports follow the active branch. Shared fetchers moved out of `haulOut()` to script scope. Needs a live check on all four sites.
 
 ### Session 4 — 2026-09-17
 

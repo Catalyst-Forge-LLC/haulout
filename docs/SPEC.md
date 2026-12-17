@@ -132,7 +132,7 @@ Hint line: `Alt+Shift+E`
 
 1. Confirm a known platform; if not, say so and stop.
 2. Ask **Markdown** or **JSON** (Cancel exists).
-3. **Hydrate:** find the tallest scrollable thread container. Sit at the top until height is stable (~3 samples), then walk down in ~65% viewport steps with ~260 ms pauses until the bottom is stable (~4 samples). Cap ~50 top steps / ~180 down steps so a broken scroller cannot run forever. Restore the user’s scroll position.
+3. **Hydrate:** scroll the open thread, not the chat list. If a message is on the page, walk up to that message’s scroll parent and ignore `nav`, `aside`, and anything still focused in the list. If the thread itself does not overflow, do not scroll. Otherwise sit at the top until height is stable (~3 samples), then walk down in ~65% viewport steps with ~260 ms pauses until the bottom is stable (~4 samples). Cap ~50 top steps / ~180 down steps so a broken scroller cannot run forever. Restore the user’s scroll position.
 4. **API first** on ChatGPT, Claude, grok.com, Gemini. If that yields a non-empty `turns` array, `source = api`.
 5. Else **DOM** extract with platform selectors. `source = dom`.
 6. Stamp metadata. Download. Toast: `{n} turns · API|DOM · MD|JSON`.

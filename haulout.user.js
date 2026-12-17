@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HaulOut
 // @namespace    dev.haulout
-// @version      1.2.1
+// @version      1.2.2
 // @description  Haul out the open ChatGPT / Claude / Gemini / Grok / SuperGrok conversation as Markdown or JSON.
 // @author       Catalyst Forge LLC
 // @license      MIT
@@ -215,16 +215,19 @@
     chatgpt: {
       streaming: ['[data-testid="stop-button"]', 'button[aria-label*="Stop" i]'], // UNVERIFIED
       collect() {
-        // [data-message-author-role] verified (domChatGPT). data-message-id equals the
-        // mapping message id (community reports). section[data-turn-id] UNVERIFIED.
-        const els = queryFirst(["[data-message-author-role]", "[data-message-id]", "section[data-turn-id]"]);
+        // Live ChatGPT (2026-12) puts the API message id on data-chatgpt-search-message-ids.
+        // data-message-id / data-message-author-role are the older shape. Hidden transcript
+        // copies (inert, data-open=false) repeat those ids and must not get a badge.
+        const els = outermost([...document.querySelectorAll(
+          "[data-chatgpt-search-message-ids], [data-chatgpt-selection-message-id], [data-message-author-role], [data-message-id], section[data-turn-id]"
+        )].filter((el) => !isHiddenTranscript(el) && !isNavRegion(el)));
         const nodes = [];
+        const seen = new Set();
         els.forEach((el) => {
-          const attr = el.getAttribute("data-message-author-role") || el.getAttribute("data-turn");
-          const role = normalizeRole(attr);
-          if (attr && !role) return;
-          const id = el.getAttribute("data-message-id") || el.getAttribute("data-turn-id");
-          if (id) nodes.push({ el, id, role });
+          const id = chatgptDomId(el);
+          if (!id || seen.has(id)) return;
+          seen.add(id);
+          nodes.push({ el, id, role: chatgptDomRole(el) });
         });
         return { nodes, tail: false };
       }
@@ -518,7 +521,7 @@
     resetBadgeState("");
   }
   try {
-    console.info("[HaulOut] " + ((typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.2.1") + " on " + location.host + location.pathname);
+    console.info("[HaulOut] " + ((typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) || "1.2.2") + " on " + location.host + location.pathname);
   } catch (_) {}
 
   const boot = () => {
@@ -534,7 +537,7 @@
   hookSpa();
 
 async function haulOut() {
-  const VERSION = "1.2.1";
+  const VERSION = "1.2.2";
   const exportedAt = new Date().toISOString();
 
   const href = location.href;
@@ -660,36 +663,108 @@ async function haulOut() {
   /* ------------------------------------------------------------------ */
   /* Scroll hydrator                                                     */
   /* ------------------------------------------------------------------ */
+  function isNavRegion(el) {
+    if (!el || !el.closest) return false;
+    return !!el.closest("nav, aside, [role='navigation'], [role='listbox']");
+  }
+
+  function isHiddenTranscript(el) {
+    if (!el || !el.closest) return false;
+    if (el.closest("[inert], [data-open='false']")) return true;
+    let n = el;
+    while (n && n !== document.body) {
+      if (n.style && n.style.display === "none") return true;
+      n = n.parentElement;
+    }
+    return false;
+  }
+
+  function chatgptDomId(el) {
+    const raw = el.getAttribute("data-chatgpt-search-message-ids")
+      || el.getAttribute("data-chatgpt-selection-message-id")
+      || el.getAttribute("data-accepted-prompt-id")
+      || el.getAttribute("data-message-id")
+      || el.getAttribute("data-turn-id");
+    if (!raw) return null;
+    const id = String(raw).trim().split(/\s+/)[0];
+    return id || null;
+  }
+
+  function chatgptDomRole(el) {
+    const marked = el.querySelector("[data-conversation-role]");
+    const fromMark = normalizeRole(marked && marked.getAttribute("data-conversation-role"));
+    if (fromMark) return fromMark;
+    const legacy = normalizeRole(el.getAttribute("data-message-author-role") || el.getAttribute("data-turn"));
+    if (legacy) return legacy;
+    if (el.hasAttribute("data-chatgpt-assistant-response") || el.querySelector("[data-chatgpt-assistant-response]")) return "assistant";
+    if (el.hasAttribute("data-user-message-bubble") || el.querySelector("[data-user-message-bubble]")) return "user";
+    return null;
+  }
+
+  function canScroll(n) {
+    if (!n || n.nodeType !== 1) return false;
+    const s = getComputedStyle(n);
+    const oy = s.overflowY;
+    if (oy !== "auto" && oy !== "scroll" && oy !== "overlay") return false;
+    return n.scrollHeight > n.clientHeight + 40;
+  }
+
+  function scrollParentOf(el) {
+    let n = el;
+    while (n && n !== document.documentElement) {
+      if (!isNavRegion(n) && canScroll(n)) return n;
+      n = n.parentElement;
+    }
+    return null;
+  }
+
+  function releaseNavFocus() {
+    const el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return;
+    if (!isNavRegion(el)) return;
+    try { el.blur(); } catch (_) {}
+  }
+
+  function threadAnchors() {
+    const sel = {
+      chatgpt: "[data-turn-transcript], [data-chatgpt-search-message-ids], [data-message-author-role]",
+      claude: "[data-testid='user-message'], .font-claude-response",
+      gemini: "user-query, model-response",
+      grok: ".message-bubble, [class*='message-bubble']",
+      "grok-x": "main article"
+    }[currentPlatform()];
+    if (!sel) return [];
+    try {
+      return [...document.querySelectorAll(sel)].filter((el) => !isNavRegion(el) && !isHiddenTranscript(el));
+    } catch (_) {
+      return [];
+    }
+  }
+
   function findScrollRoot() {
-    const hints = [
-      "#thread",
-      "[data-testid='conversation-panel']",
-      "#chat-history",
-      "infinite-scroller",
-      "main",
-      "[role='main']",
-      "#last-reply-container",
-      "div[class*='overflow-y']"
-    ];
-    const seen = new Set();
+    const anchors = threadAnchors();
+    if (anchors.length) return scrollParentOf(anchors[0]);
+    const hinted = document.querySelector(".thread-scroll-container, #thread, [data-testid='conversation-panel'], #last-reply-container");
+    if (hinted && !isNavRegion(hinted)) {
+      if (canScroll(hinted)) return hinted;
+      const parent = scrollParentOf(hinted);
+      if (parent) return parent;
+    }
+    const focused = document.activeElement;
     const nodes = [];
-    hints.forEach((sel) => {
-      document.querySelectorAll(sel).forEach((n) => {
-        if (!seen.has(n)) { seen.add(n); nodes.push(n); }
-      });
-    });
     document.querySelectorAll("div,main,section").forEach((n) => {
-      const s = getComputedStyle(n);
-      if ((s.overflowY === "auto" || s.overflowY === "scroll") && n.scrollHeight > n.clientHeight + 80) {
-        if (!seen.has(n)) { seen.add(n); nodes.push(n); }
-      }
+      if (isNavRegion(n) || !canScroll(n)) return;
+      if (focused && isNavRegion(focused) && n.contains(focused)) return;
+      nodes.push(n);
     });
     nodes.sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight));
-    return nodes[0] || document.scrollingElement || document.documentElement;
+    return nodes[0] || null;
   }
 
   async function hydrateByScrolling() {
+    releaseNavFocus();
     const root = findScrollRoot();
+    if (!root) return { container: "none", startHeight: 0, endHeight: 0, steps: 0 };
     const startH = root.scrollHeight;
     const orig = root.scrollTop;
 
@@ -698,7 +773,7 @@ async function haulOut() {
     let lastTopH = -1;
     for (let i = 0; i < 50 && topStable < 3; i++) {
       root.scrollTop = 0;
-      window.scrollTo(0, 0);
+      if (root === document.scrollingElement || root === document.documentElement) window.scrollTo(0, 0);
       await sleep(220);
       const h = root.scrollHeight;
       if (h === lastTopH && root.scrollTop <= 2) topStable++;

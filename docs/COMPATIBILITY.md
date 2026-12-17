@@ -47,14 +47,14 @@ A small timestamp beside each message, shown from the same API data a haul reads
 
 | Site | Matched by | Timestamp covers |
 | --- | --- | --- |
-| ChatGPT | message id from the page to the API message id | each message |
+| ChatGPT | `data-chatgpt-search-message-ids` (older pages: `data-message-id`) to the API message id | each visible message |
 | Claude | position, aligned to the end of the active branch, only when every role lines up | each message |
 | Grok | `response-<id>` element id to the API responseId, bubble position as fallback | each message |
 | Gemini | position, aligned to the end of the thread, one badge per prompt | each prompt and reply pair |
 
 Not checked on a live signed-in page (as of 2026-12-01):
 
-- ChatGPT: `data-message-id` still on message nodes, and the history endpoint still `GET /backend-api/conversation/<id>`.
+- ChatGPT badges: a signed-in thread on 2026-12-16 had no `data-message-id`. The API id was on `data-chatgpt-search-message-ids`. Hidden `inert` copies of the same ids must be skipped. The history endpoint still returned times (`source: api`, haul `exported_at` 2026-12-17T00:22:03.936Z, exporter 1.2.1).
 - Claude: whether the page exposes any message id, the assistant selector (`data-is-streaming`), and `current_leaf_message_uuid` in the response.
 - Grok: the `response-<id>` ids and the `data-testid` bubble markers.
 - Gemini: the whole `hNvQHb` response layout (turn order, `turn[4]` as `[seconds, nanos]`, prompt and reply text positions), the page tokens read from `/app`, and that a pair timestamp is one time for both halves.

@@ -153,36 +153,64 @@
   /* ------------------------------------------------------------------ */
   /* Scroll hydrator                                                     */
   /* ------------------------------------------------------------------ */
+  function isNavRegion(el) {
+    if (!el || !el.closest) return false;
+    return !!el.closest("nav, aside, [role='navigation'], [role='listbox']");
+  }
+
+  function canScroll(n) {
+    if (!n || n.nodeType !== 1) return false;
+    const s = getComputedStyle(n);
+    const oy = s.overflowY;
+    if (oy !== "auto" && oy !== "scroll" && oy !== "overlay") return false;
+    return n.scrollHeight > n.clientHeight + 40;
+  }
+
+  function scrollParentOf(el) {
+    let n = el;
+    while (n && n !== document.documentElement) {
+      if (!isNavRegion(n) && canScroll(n)) return n;
+      n = n.parentElement;
+    }
+    return null;
+  }
+
   function findScrollRoot() {
-    const hints = [
-      "#thread",
-      "[data-testid='conversation-panel']",
-      "#chat-history",
-      "infinite-scroller",
-      "main",
-      "[role='main']",
-      "#last-reply-container",
-      "div[class*='overflow-y']"
-    ];
-    const seen = new Set();
+    const sel = {
+      chatgpt: "[data-turn-transcript], [data-chatgpt-search-message-ids], [data-message-author-role]",
+      claude: "[data-testid='user-message'], .font-claude-response",
+      gemini: "user-query, model-response",
+      grok: ".message-bubble, [class*='message-bubble']",
+      "grok-x": "main article"
+    }[platform];
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && isNavRegion(focused)) {
+      try { focused.blur(); } catch (_) {}
+    }
+    let anchors = [];
+    if (sel) {
+      try { anchors = [...document.querySelectorAll(sel)].filter((el) => !isNavRegion(el)); } catch (_) {}
+    }
+    if (anchors.length) return scrollParentOf(anchors[0]);
+    const hinted = document.querySelector(".thread-scroll-container, #thread, [data-testid='conversation-panel'], #last-reply-container");
+    if (hinted && !isNavRegion(hinted)) {
+      if (canScroll(hinted)) return hinted;
+      const parent = scrollParentOf(hinted);
+      if (parent) return parent;
+    }
     const nodes = [];
-    hints.forEach((sel) => {
-      document.querySelectorAll(sel).forEach((n) => {
-        if (!seen.has(n)) { seen.add(n); nodes.push(n); }
-      });
-    });
     document.querySelectorAll("div,main,section").forEach((n) => {
-      const s = getComputedStyle(n);
-      if ((s.overflowY === "auto" || s.overflowY === "scroll") && n.scrollHeight > n.clientHeight + 80) {
-        if (!seen.has(n)) { seen.add(n); nodes.push(n); }
-      }
+      if (isNavRegion(n) || !canScroll(n)) return;
+      if (focused && isNavRegion(focused) && n.contains(focused)) return;
+      nodes.push(n);
     });
     nodes.sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight));
-    return nodes[0] || document.scrollingElement || document.documentElement;
+    return nodes[0] || null;
   }
 
   async function hydrateByScrolling() {
     const root = findScrollRoot();
+    if (!root) return { container: "none", startHeight: 0, endHeight: 0, steps: 0 };
     const startH = root.scrollHeight;
     const orig = root.scrollTop;
 
@@ -191,7 +219,7 @@
     let lastTopH = -1;
     for (let i = 0; i < 50 && topStable < 3; i++) {
       root.scrollTop = 0;
-      window.scrollTo(0, 0);
+      if (root === document.scrollingElement || root === document.documentElement) window.scrollTo(0, 0);
       await sleep(220);
       const h = root.scrollHeight;
       if (h === lastTopH && root.scrollTop <= 2) topStable++;

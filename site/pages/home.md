@@ -16,10 +16,7 @@ order: 0
 <h2>Kitchen reno punch list</h2>
 <blockquote>Can we keep the existing range hood?</blockquote>
 <div class="controls">
-<div role="group" aria-label="File type">
-<button type="button" data-type="md" aria-pressed="true">Markdown</button>
-<button type="button" data-type="json" aria-pressed="false">JSON</button>
-</div>
+<div class="switch" role="group" aria-label="File type"><button type="button" data-type="md" aria-pressed="true">Markdown</button><button type="button" data-type="json" aria-pressed="false">JSON</button></div>
 <button type="button" class="pull">Put it back</button>
 </div>
 <div class="slot"></div>

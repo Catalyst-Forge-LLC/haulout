@@ -9,10 +9,10 @@ export default defineFilepressConfig({
 	lede: "Browser userscript for exporting AI conversations",
 	url: "https://haulout.dev",
 	author: "Catalyst Forge LLC",
-	logo: "/logo.png",
+	logo: null,
+	ogImage: "/og.png",
 	homePage: "home",
 	nav: [
-		{ label: "Home", href: "/" },
 		{ label: "Install", href: "/#install" },
 		{ label: "Sample", href: "/sample/example.md" },
 		{ label: "Spec", href: "/spec" },
